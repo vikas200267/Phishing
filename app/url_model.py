@@ -9,6 +9,18 @@ from .config import settings
 from .registry import verify_model_integrity
 
 
+def model_view_url(url: str, scheme_invariant: bool = False) -> str:
+    """Optionally hide the observed scheme from model features, retaining the URL elsewhere."""
+    normalized = normalize_url(url)
+    if scheme_invariant:
+        lowered = normalized.lower()
+        if lowered.startswith('https://'):
+            return 'http://' + normalized[8:]
+        if lowered.startswith('http://'):
+            return 'http://' + normalized[7:]
+    return normalized
+
+
 def _meta_features(comps: np.ndarray) -> np.ndarray:
     if comps.size == 0:
         return np.empty((0, 12 if comps.shape[1] >= 6 else 9), dtype=np.float32)
@@ -50,12 +62,13 @@ class URLModelBundle:
     fast_calibration_metadata: dict | None = None
     suspicious_threshold: float | None = None
     fast_path_validated: bool = False
+    scheme_invariant: bool = False
 
     def _structured(self, urls: list[str]):
-        return urls_to_features(urls)[self.feature_names].astype(np.float32)
+        return urls_to_features([model_view_url(u, getattr(self, 'scheme_invariant', False)) for u in urls])[self.feature_names].astype(np.float32)
 
     def _text(self, urls: list[str]):
-        normalized = [normalize_url(u) for u in urls]
+        normalized = [model_view_url(u, getattr(self, 'scheme_invariant', False)) for u in urls]
         from urllib.parse import urlparse
         hosts = [(urlparse(u).hostname or '').lower() for u in normalized]
         url_char = self.url_char_vectorizer.transform(normalized)

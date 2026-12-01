@@ -10,6 +10,7 @@ from urllib.parse import urlsplit, urlunsplit
 import ipaddress
 from .features import normalize_url
 from .config import settings
+from .policy import valid_http_url
 
 ROOT=Path(__file__).resolve().parents[1]
 DEFAULT_SOURCE_DIR=ROOT/'data'/'feeds'/'live'
@@ -60,46 +61,46 @@ def canonical_url(url: str)->str:
     except (ValueError,TypeError): return u
 
 
-def _load_set(path: Path,label:int)->set[str]:
-    out=set()
-    if not path.exists(): return out
-    try:
-        with path.open('r',newline='',encoding='utf-8',errors='replace') as f:
-            reader=csv.DictReader(f)
-            if not reader.fieldnames or 'url' not in reader.fieldnames: return out
-            for row in reader:
-                if 'label' in row:
-                    try:
-                        if int(float(row.get('label') or -1)) != label: continue
-                    except (ValueError,TypeError): continue
-                u=canonical_url(row.get('url') or '')
-                if len(u)>=8: out.add(hashlib.sha256(u.encode('utf-8')).digest())
-    except (OSError,ValueError):
-        return set()
-    return out
-
-
 def _mtime(path: Path):
     try: return path.stat().st_mtime_ns
     except OSError: return None
 
 
-def _feed_observation_meta(path: Path):
-    latest=None; rows=0
+def _load_fresh_feed(path: Path, now: datetime) -> dict:
+    """Load only individually timestamped, fresh, valid positive URLs."""
+    latest=None; rows=0; fresh_rows=0; hashes=set(); expiries=[]
     try:
         with path.open('r',newline='',encoding='utf-8',errors='replace') as f:
-            for row in csv.DictReader(f):
+            reader=csv.DictReader(f)
+            if not reader.fieldnames or 'url' not in reader.fieldnames:
+                return {'rows':0,'latest':None,'hashes':set(),'fresh_rows':0,'expiry':None}
+            for row in reader:
                 rows += 1
-                ts=row.get('collected_at') or row.get('observed_at')
-                if ts:
-                    try:
-                        dt=datetime.fromisoformat(ts.replace('Z','+00:00')).astimezone(timezone.utc)
-                        if latest is None or dt>latest: latest=dt
-                    except ValueError:
-                        pass
-    except (OSError,ValueError):
-        return {'rows':rows,'latest':None}
-    return {'rows':rows,'latest':latest}
+                try:
+                    if 'label' in row and float(row.get('label') or 'nan') != 1.0:
+                        continue
+                    timestamp=row.get('collected_at') or row.get('observed_at') or ''
+                    observed=datetime.fromisoformat(timestamp.replace('Z','+00:00'))
+                    if observed.tzinfo is None or observed.utcoffset() is None:
+                        continue
+                    observed=observed.astimezone(timezone.utc)
+                    age=(now-observed).total_seconds()
+                    raw=row.get('url') or ''
+                    if age < -300 or not valid_http_url(raw):
+                        continue
+                    if latest is None or observed>latest: latest=observed
+                    if age >= settings.local_intel_max_age_seconds:
+                        continue
+                    u=canonical_url(raw)
+                    hashes.add(hashlib.sha256(u.encode('utf-8')).digest())
+                    fresh_rows += 1
+                    expiries.append(observed + timedelta(seconds=settings.local_intel_max_age_seconds))
+                except (ValueError,TypeError,OverflowError):
+                    continue
+    except (OSError,ValueError,csv.Error):
+        return {'rows':rows,'latest':None,'hashes':set(),'fresh_rows':0,'expiry':None}
+    return {'rows':rows,'latest':latest,'hashes':hashes,'fresh_rows':fresh_rows,
+            'expiry':min(expiries) if expiries else None}
 
 
 def reload_local_intel()->dict:
@@ -110,14 +111,14 @@ def reload_local_intel()->dict:
         for path in feeds:
             if not path.exists():
                 continue
-            info=_feed_observation_meta(path)
+            info=_load_fresh_feed(path,now)
             signed_age=None if info['latest'] is None else (now-info['latest']).total_seconds()
             age=None if signed_age is None else max(0.0, signed_age)
-            fresh=bool(signed_age is not None and -300 <= signed_age < settings.local_intel_max_age_seconds)
-            source_meta.append({'name':path.stem,'rows':info['rows'],'collected_at_max':info['latest'].isoformat() if info['latest'] else None,'age_seconds':round(age,3) if age is not None else None,'fresh':fresh})
+            fresh=bool(info['fresh_rows'])
+            source_meta.append({'name':path.stem,'rows':info['rows'],'fresh_rows':info['fresh_rows'],'collected_at_max':info['latest'].isoformat() if info['latest'] else None,'age_seconds':round(age,3) if age is not None else None,'fresh':fresh})
             if fresh:
-                ph.update(_load_set(path,1))
-                expiries.append(info['latest'] + timedelta(seconds=settings.local_intel_max_age_seconds))
+                ph.update(info['hashes'])
+                expiries.append(info['expiry'])
             if info['latest'] and (newest is None or info['latest']>newest): newest=info['latest']
         LOCAL_PHISHING_URLS=frozenset(ph)
         _MTIMES={str(p):_mtime(p) for p in feeds}

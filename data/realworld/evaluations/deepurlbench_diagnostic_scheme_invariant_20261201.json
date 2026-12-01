@@ -1,0 +1,110 @@
+{
+  "generated_at": "2026-12-01T14:54:50.369167+00:00",
+  "source": "DeepURLBench",
+  "source_url": "https://huggingface.co/datasets/DeepInstinct/DeepURLBench",
+  "license": "CC BY-NC 4.0; research/noncommercial diagnostic only",
+  "input_sha256": "72f18a32dd5afc53c701f45f7ad9ed415d5868d594248e56b9dfc809d8bafaab",
+  "source_rows": 28150,
+  "invalid_url_rows_excluded": 11,
+  "valid_first_seen_min": "2022-01-01T02:10:32",
+  "valid_first_seen_max": "2023-03-08T07:45:36",
+  "timestamp_semantics": "Source first_seen timestamps are timezone-naive; model dates are compared by calendar day.",
+  "models": {
+    "v20261201_145200": {
+      "model_sha256": "db9dcae3876d7f687bfd6c85d9acb3bc13967062c05685b0926a4d37b3827596",
+      "threshold": 0.18004514327142823,
+      "model_created_at": "2026-12-01T14:52:05.638793+00:00",
+      "model_created_after_benchmark_end": true,
+      "recorded_input_domain_count": 46839,
+      "valid_rows_excluded_for_input_domain_overlap": 457,
+      "rows_scored": 27682,
+      "metrics": {
+        "accuracy": 0.4610938516003179,
+        "precision": 0.37125902992776055,
+        "recall": 0.9668533034714446,
+        "f1": 0.5365065556453116,
+        "roc_auc": 0.8320089545058456,
+        "pr_auc": 0.7674549957848069,
+        "brier_score": 0.48331878512685766,
+        "false_positive_rate": 0.7797568259385665,
+        "false_negative_rate": 0.03314669652855543,
+        "tp": 8634,
+        "tn": 4130,
+        "fp": 14622,
+        "fn": 296,
+        "threshold": 0.18004514327142823,
+        "rows": 27682
+      },
+      "scheme_only_http_phishing_baseline": {
+        "accuracy": 0.5918647496568167,
+        "precision": 0.38621948875648665,
+        "recall": 0.45005599104143335,
+        "f1": 0.41570128258171285,
+        "roc_auc": 0.5547261610497268,
+        "pr_auc": 0.3512280965274698,
+        "brier_score": 0.4081352503431833,
+        "false_positive_rate": 0.3406036689419795,
+        "false_negative_rate": 0.5499440089585667,
+        "tp": 4019,
+        "tn": 12365,
+        "fp": 6387,
+        "fn": 4911,
+        "threshold": 0.5,
+        "rows": 27682
+      },
+      "by_scheme": {
+        "http": {
+          "accuracy": 0.46261772054583894,
+          "precision": 0.41585535465924894,
+          "recall": 0.9671560089574521,
+          "f1": 0.5816250187041748,
+          "roc_auc": 0.781510503985044,
+          "pr_auc": 0.7398087479063422,
+          "brier_score": 0.5039859946037616,
+          "false_positive_rate": 0.8548614372945045,
+          "false_negative_rate": 0.0328439910425479,
+          "tp": 3887,
+          "tn": 927,
+          "fp": 5460,
+          "fn": 132,
+          "threshold": 0.18004514327142823,
+          "rows": 10406
+        },
+        "https": {
+          "accuracy": 0.46017596665894883,
+          "precision": 0.34128981235171474,
+          "recall": 0.9666055793117492,
+          "f1": 0.5044633368756641,
+          "roc_auc": 0.8597561791971496,
+          "pr_auc": 0.7899258038265976,
+          "brier_score": 0.47087012908282777,
+          "false_positive_rate": 0.7409623938536191,
+          "false_negative_rate": 0.03339442068825087,
+          "tp": 4747,
+          "tn": 3203,
+          "fp": 9162,
+          "fn": 164,
+          "threshold": 0.18004514327142823,
+          "rows": 17276
+        }
+      },
+      "class_scheme_counts": {
+        "0": {
+          "http": 6387,
+          "https": 12365
+        },
+        "1": {
+          "http": 4019,
+          "https": 4911
+        }
+      }
+    }
+  },
+  "urls_visited": false,
+  "limitations": [
+    "Reused historical diagnostic, not an independent final acceptance test.",
+    "Models created after the benchmark period were not evaluated prospectively; this replay does not temporally qualify them.",
+    "Different models may have different denominators after conservative input-domain exclusion.",
+    "No claim of current traffic or production readiness."
+  ]
+}

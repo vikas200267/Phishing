@@ -36,6 +36,15 @@ it is not validated for arbitrary current websites. Responses expose this as
 even if URL blocking is later approved, because the email model has a separate
 evaluation and has not passed an email-specific blocking gate.
 
+For an exact official-homepage policy match, `risk_score` is `null` because
+the policy does not estimate a probability. `model_risk_score` retains the raw
+model score for audit. API clients must handle the nullable adjusted score.
+
+The December 1 noncommercial DeepURLBench research replay showed high benign
+false-positive rates for both the active model and the last challenger; it is
+historical and does not establish current accuracy. See
+[REAL_WORLD_RESULTS_2026-12-01.md](REAL_WORLD_RESULTS_2026-12-01.md).
+
 The promotion command also checks `data/realworld/legitimate_challenge.csv`.
 It contains 21 unique organization homepages, including the six named in the
 October 12 report. The other nine URLs from that original 15-site test were
@@ -205,6 +214,12 @@ For options:
 ```bash
 python -m app.train --help
 ```
+
+For a research challenger, `--scheme-invariant` masks the input URL's HTTP or
+HTTPS scheme in both training and inference. It does not change labels or
+establish that the two URLs serve the same content. The December 1 challenger
+still failed the release checks and performed poorly on the historical
+DeepURLBench diagnostic, so this option does not establish production accuracy.
 
 For `--require-temporal`, provide `--temporal-source-metadata` as JSON with
 `timestamp_provenance` (`source_attested` or `source_provided`),

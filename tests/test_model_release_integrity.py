@@ -216,3 +216,13 @@ def test_homepage_policy_remains_nonblocking_for_single_and_batch(monkeypatch):
     batch = client.post('/v1/predict/batch', headers=headers, json={'urls': [url]}).json()['results'][0]
     assert single['decision'] == batch['decision'] == 'verified_official_homepage_root'
     assert single['blocking_eligible'] is batch['blocking_eligible'] is False
+    assert single['risk_score'] is None and batch['risk_score'] is None
+    assert single['model_risk_score'] == batch['model_risk_score'] == .99
+
+
+def test_remote_intelligence_requires_a_confirmed_positive():
+    assert not api.confirmed_intel({'virustotal': {'malicious': 1}})
+    assert not api.confirmed_intel({'phishtank': {'in_database': True, 'verified': True, 'valid': False}})
+    assert not api.confirmed_intel({'phishtank': {'in_database': True, 'verified': False, 'valid': True}})
+    assert api.confirmed_intel({'phishtank': {'in_database': True, 'verified': True, 'valid': True}})
+    assert api.confirmed_intel({'safe_browsing': {'matches': [{'threatType': 'SOCIAL_ENGINEERING'}]}})

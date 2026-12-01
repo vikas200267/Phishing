@@ -20,10 +20,10 @@ from sklearn.model_selection import GroupShuffleSplit, StratifiedGroupKFold
 from lightgbm import LGBMClassifier
 from xgboost import XGBClassifier
 
-from .features import MODEL_FEATURE_NAMES, dataframe_to_features, normalize_url
+from .features import MODEL_FEATURE_NAMES, dataframe_to_features, normalize_url, urls_to_features
 from .domain import DOMAIN_GROUPING_VERSION, registrable_domain
 from .policy import valid_http_url
-from .url_model import URLModelBundle, _meta_features
+from .url_model import URLModelBundle, _meta_features, model_view_url
 from .registry import update_manifest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -437,9 +437,11 @@ def base_models(args):
 
 def fit_components(df, args, sample_weight=None, feature_names=None):
     feature_names = feature_names or MODEL_FEATURE_NAMES
-    structured = dataframe_to_features(df)[feature_names].astype(np.float32)
+    invariant = getattr(args, 'scheme_invariant', False)
+    model_urls = [model_view_url(u, invariant) for u in df['_normalized_url']]
+    structured = (urls_to_features(model_urls) if invariant else dataframe_to_features(df))[feature_names].astype(np.float32)
     text_url, _, host, _, svc, _, charwb, _, char_vec, word_vec, host_vec, svc_vec, charwb_vec = make_text_train_test(
-        df['_normalized_url'], df['_normalized_url'], args
+        model_urls, model_urls, args
     )
     models = base_models(args)
     xgb, lgbm, extra, text_model, host_model, svc_model, charwb_model = models
@@ -454,12 +456,12 @@ def fit_components(df, args, sample_weight=None, feature_names=None):
     return models, (char_vec, word_vec, host_vec, svc_vec, charwb_vec)
 
 
-def component_predict(models, vectorizers, df, feature_names=None):
+def component_predict(models, vectorizers, df, feature_names=None, scheme_invariant=False):
     feature_names = feature_names or MODEL_FEATURE_NAMES
     xgb, lgbm, extra, text_model, host_model, svc_model, charwb_model = models
     char_vec, word_vec, host_vec, svc_vec, charwb_vec = vectorizers
-    structured = dataframe_to_features(df)[feature_names].astype(np.float32)
-    norm = [normalize_url(str(x)) for x in df['_normalized_url']]
+    norm = [model_view_url(str(x), scheme_invariant) for x in df['_normalized_url']]
+    structured = (urls_to_features(norm) if scheme_invariant else dataframe_to_features(df))[feature_names].astype(np.float32)
     char = char_vec.transform(norm); word = word_vec.transform(norm); host = host_vec.transform(urls_to_host(norm)); svc = svc_vec.transform(norm); charwb = charwb_vec.transform(norm)
     text = hstack([char, word], format='csr')
     from scipy.special import expit
@@ -476,7 +478,7 @@ def component_predict(models, vectorizers, df, feature_names=None):
 
 def fit_fold_models(train_df, val_df, args, feature_names, sample_weight=None):
     models, vecs = fit_components(train_df, args, sample_weight=sample_weight, feature_names=feature_names)
-    probs = component_predict(models, vecs, val_df, feature_names)
+    probs = component_predict(models, vecs, val_df, feature_names, getattr(args, 'scheme_invariant', False))
     return probs
 
 
@@ -583,7 +585,7 @@ def train(args):
     oof_mean = oof.mean(axis=1)
     full_oof_hard = ((oof_mean >= .5).astype(int) != y_fit).astype(float)
     hard_false_positive = ((y_fit == 0) & (oof_mean >= .35)).astype(float)
-    train_struct = dataframe_to_features(fit_df)
+    train_struct = urls_to_features([model_view_url(u, True) for u in fit_df['_normalized_url']]) if args.scheme_invariant else dataframe_to_features(fit_df)
     lexical_hard = ((y_fit == 0) & (
         (train_struct['suspicious_token_count'].to_numpy() >= 1) |
         (train_struct['brand_in_hostname'].to_numpy() >= 1) |
@@ -598,8 +600,8 @@ def train(args):
 
     final_models, final_vecs = fit_components(fit_df, args, sample_weight=sample_weight, feature_names=feature_names)
     # Both held-out partitions are scored by the exact base models that serve.
-    cal_components = component_predict(final_models, final_vecs, calibration_df, feature_names)
-    threshold_components = component_predict(final_models, final_vecs, threshold_df, feature_names)
+    cal_components = component_predict(final_models, final_vecs, calibration_df, feature_names, args.scheme_invariant)
+    threshold_components = component_predict(final_models, final_vecs, threshold_df, feature_names, args.scheme_invariant)
     calibration_raw = meta_model.predict_proba(_meta_features(cal_components))[:, 1]
     threshold_raw = meta_model.predict_proba(_meta_features(threshold_components))[:, 1]
     calibrator = LogisticRegression(C=10.0, max_iter=1500)
@@ -616,7 +618,7 @@ def train(args):
         min_high_precision=args.fast_min_high_precision, min_support=args.fast_min_support)
     suspicious_threshold, suspicious_calibration_metadata = choose_suspicious_threshold(
         cal_prob, y_train[cal_idx], threshold, target_recall=args.suspicious_target_recall)
-    test_components = component_predict(final_models, final_vecs, test_df, feature_names)
+    test_components = component_predict(final_models, final_vecs, test_df, feature_names, args.scheme_invariant)
     test_meta = _meta_features(test_components)
     test_raw = meta_model.predict_proba(test_meta)[:, 1]
     test_prob = calibrator.predict_proba(test_raw.reshape(-1, 1))[:, 1]
@@ -687,7 +689,8 @@ def train(args):
         feature_names, version, url_charwb_model=final_models[6], url_charwb_vectorizer=final_vecs[4],
         fast_calibrator=fast_calibrator, fast_low_threshold=fast_low,
         fast_high_threshold=fast_high, fast_calibration_metadata=fast_calibration_metadata,
-        suspicious_threshold=suspicious_threshold, fast_path_validated=fast_path_validated
+        suspicious_threshold=suspicious_threshold, fast_path_validated=fast_path_validated,
+        scheme_invariant=args.scheme_invariant
     )
     tmp_model = out / 'model.joblib.tmp'
     joblib.dump(bundle, tmp_model, compress=3)
@@ -822,6 +825,7 @@ def build_arg_parser():
     ap.add_argument('--char-features', type=int, default=30000); ap.add_argument('--word-features', type=int, default=14000); ap.add_argument('--host-features', type=int, default=18000); ap.add_argument('--svc-features', type=int, default=24000); ap.add_argument('--charwb-features', type=int, default=12000); ap.add_argument('--feature-schema-file')
     ap.add_argument('--folds', type=int, default=4); ap.add_argument('--hard-negative-weight', type=float, default=2.0); ap.add_argument('--hard-negative-fp-weight', type=float, default=1.2); ap.add_argument('--lexical-hard-negative-weight', type=float, default=.8); ap.add_argument('--min-precision', type=float, default=.985); ap.add_argument('--min-recall', type=float, default=.95); ap.add_argument('--threshold-min', type=float, default=.10); ap.add_argument('--threshold-max', type=float, default=.75)
     ap.add_argument('--source-weight', action='append', default=[], metavar='SOURCE=FACTOR', help='Repeat to weight a named training source in OOF, stack, calibration, and final fitting.')
+    ap.add_argument('--scheme-invariant', action='store_true', help='Hide HTTP versus HTTPS from model feature extraction without changing labels or input URLs.')
     ap.add_argument('--max-calibration-fpr', type=float, default=.01, help='Maximum calibration false-positive rate for candidate eligibility.')
     ap.add_argument('--fast-min-negative-purity', type=float, default=.995); ap.add_argument('--fast-max-missed-positive-rate', type=float, default=.005); ap.add_argument('--fast-min-high-precision', type=float, default=.995); ap.add_argument('--fast-min-support', type=int, default=12); ap.add_argument('--fast-max-recall-degradation', type=float, default=.005); ap.add_argument('--fast-max-precision-degradation', type=float, default=.005); ap.add_argument('--suspicious-target-recall', type=float, default=.99); ap.add_argument('--min-frozen-accuracy', type=float, default=.98); ap.add_argument('--min-frozen-precision', type=float, default=.99); ap.add_argument('--min-frozen-recall', type=float, default=.98)
     ap.add_argument('--threads', type=int, default=max(2, min(8, os.cpu_count() or 4))); ap.add_argument('--require-temporal', action='store_true'); ap.add_argument('--temporal-source-metadata'); ap.add_argument('--exclude-csv'); ap.add_argument('--exclude-domains-csv'); ap.add_argument('--exclude-frozen', action='store_true'); ap.add_argument('--promote', action='store_true')

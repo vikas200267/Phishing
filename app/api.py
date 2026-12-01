@@ -402,7 +402,8 @@ def apply_official_homepage_policy(result: dict, url: str, stage: str) -> bool:
         'binary_verdict': 'benign',
         'decision': 'verified_official_homepage_root',
         'risk_band': 'low',
-        'risk_score': 0.0,
+        # A policy exception is not a measured zero-risk probability.
+        'risk_score': None,
         'score_type': 'policy_adjusted',
         'policy_source': 'data/realworld/trusted_homepages.csv',
         'blocking_eligible': False,
@@ -412,14 +413,14 @@ def apply_official_homepage_policy(result: dict, url: str, stage: str) -> bool:
 
 def confirmed_intel(enrichment: dict) -> bool:
     wr = enrichment.get('web_risk', {}) or {}
-    vt = enrichment.get('virustotal', {}) or {}
     pt = enrichment.get('phishtank', {}) or {}
     sb = enrichment.get('safe_browsing', {}) or {}
     return bool(
         (wr.get('match') or {})
-        or int(vt.get('malicious', 0) or 0) > 0
-        or bool(pt.get('valid'))
-        or bool(pt.get('verified'))
+        # A single VirusTotal vendor detection is useful evidence but does not
+        # establish a confirmed phishing verdict. PhishTank verification alone
+        # can also mean the reported URL was verified as invalid.
+        or (pt.get('in_database') is True and pt.get('verified') is True and pt.get('valid') is True)
         or bool(sb.get('matches'))
     )
 
